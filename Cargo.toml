@@ -1,0 +1,17 @@
+[package]
+name = "wows-lineup"
+version = "0.2.0"
+edition = "2021"
+description = "Minimal WoWS battle-start lineup stats with DD dependability rating. No telemetry, WG public API only."
+license = "MIT"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "2", default-features = false, features = ["tls", "json", "proxy-from-env"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
