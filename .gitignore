@@ -1,0 +1,6 @@
+/target
+config.json
+ships-cache.json
+account-cache.json
+*.zip
+/dist
