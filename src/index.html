@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>WoWS Lineup</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin:0; background:#0d1117; color:#e6edf3; font:17px/1.4 system-ui,"Segoe UI",sans-serif; }
+  header { padding:12px 20px; display:flex; gap:18px; align-items:baseline; flex-wrap:wrap; border-bottom:1px solid #21262d; }
+  h1 { font-size:20px; margin:0; }
+  .sub { color:#8b949e; font-size:14px; }
+  button { background:#21262d; color:#e6edf3; border:1px solid #30363d; border-radius:8px; padding:6px 14px; font-size:15px; cursor:pointer; }
+  button:hover { background:#30363d; }
+  #tldr { margin:14px 20px 0; padding:14px 18px; border:1px solid #30363d; border-left:5px solid #d2a8ff; border-radius:12px; font-size:19px; line-height:1.5; background:#11161d; }
+  #tldr b{color:#fff}
+  #verdict { display:flex; gap:14px; padding:14px 20px 4px; flex-wrap:wrap; }
+  .vcard { flex:1; min-width:260px; border:1px solid #21262d; border-radius:12px; padding:12px 16px; }
+  .vcard .label { color:#8b949e; font-size:13px; text-transform:uppercase; letter-spacing:.06em; }
+  .vcard .big { font-size:30px; font-weight:800; }
+  .vcard .note { color:#8b949e; font-size:14px; }
+  #teams { display:grid; grid-template-columns:1fr 1fr; }
+  @media (max-width:1150px){ #teams{grid-template-columns:1fr;} }
+  .team { padding:12px 16px; }
+  .team h2 { font-size:18px; margin:4px 0 10px; }
+  .ally h2 { color:#3fb950; } .enemy h2 { color:#f85149; }
+  table { width:100%; border-collapse:collapse; }
+  th { text-align:right; color:#8b949e; font-weight:600; font-size:12.5px; text-transform:uppercase; letter-spacing:.05em; padding:4px 8px; border-bottom:1px solid #21262d; }
+  th:first-child, td:first-child { text-align:left; }
+  td { padding:7px 8px; border-bottom:1px solid #161b22; text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; font-size:17px; }
+  tr.self td { background:#12261a; }
+  tr.dd td { background:rgba(210,168,255,.06); padding-top:10px; padding-bottom:10px; }
+  .player { font-weight:700; font-size:18px; }
+  .clan { color:#d2a8ff; font-weight:700; }
+  .ship { color:#8b949e; font-size:14.5px; }
+  .hidden { color:#8b949e; font-style:italic; font-size:15px; }
+  .wr-good{color:#3fb950;font-weight:700}.wr-ok{color:#d29922}.wr-bad{color:#f85149;font-weight:700}
+  .badge { display:inline-block; padding:3px 12px; border-radius:999px; font-size:15px; font-weight:800; vertical-align:1px; }
+  .b-dep{background:#14532d;color:#7ee787}.b-solid{background:#1c3a5e;color:#79c0ff}
+  .b-coin{background:#4a3800;color:#e3b341}.b-liab{background:#5a1a1a;color:#ffa198}
+  .b-unk{background:#21262d;color:#8b949e}
+  .dd-detail { font-size:14px; color:#8b949e; margin-top:2px; }
+  .flag { color:#e3b341; font-weight:600; }
+  .detail-col { display:none; }
+  body.show-details .detail-col { display:table-cell; }
+  .setup { max-width:560px; margin:40px auto; padding:22px; border:1px solid #30363d; border-radius:12px; }
+  .setup label{display:block;margin:14px 0 4px;color:#8b949e;font-size:14px}
+  .setup input,.setup select{width:100%;padding:9px;background:#0d1117;border:1px solid #30363d;border-radius:8px;color:#e6edf3;box-sizing:border-box;font-size:16px}
+  .msg{padding:36px;text-align:center;color:#8b949e;font-size:19px}
+  a{color:#79c0ff}
+  footer{padding:4px 20px 16px;color:#8b949e;font-size:13.5px}
+</style>
+</head>
+<body>
+<header>
+  <h1>⚓ WoWS Lineup</h1>
+  <span class="sub" id="meta">starting…</span>
+  <span style="flex:1"></span>
+  <button onclick="document.body.classList.toggle('show-details')">Details</button>
+  <button onclick="fetch('/api/refresh',{method:'POST'})">↻ Refresh</button>
+</header>
+<div id="main"><div class="msg">Loading…</div></div>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const num = v => v == null ? '—' : Math.round(v).toLocaleString();
+const pct = v => v == null ? '—' : v.toFixed(1) + '%';
+const wrCls = v => v == null ? '' : v >= 54 ? 'wr-good' : v >= 49 ? 'wr-ok' : 'wr-bad';
+const badgeCls = g => ({'Dependable':'b-dep','Solid':'b-solid','Coin-flip':'b-coin','Liability':'b-liab'}[g] || 'b-unk');
+const kindIcon = k => ({Destroyer:'DD',Cruiser:'CA',Battleship:'BB',AirCarrier:'CV',Submarine:'SS'}[k] || '');
+
+function ddCell(r) {
+  const d = r.dependability;
+  if (!d) return '';
+  if (d.score == null) return `<span class="badge b-unk">DD ?</span>`;
+  const p = d.parts || {};
+  const title = `WR ${p.wr} · Survival ${p.survival} · XP ${p.xp} · K/D ${p.kd} · Experience ${p.experience} (ship ${d.ship_battles} battles, all-DD ${d.dd_battles})`;
+  return `<span class="badge ${badgeCls(d.grade)}" title="${esc(title)}">${d.grade} ${d.score}</span>`;
+}
+function ddDetail(r) {
+  const d = r.dependability, s = r.ship_stats;
+  if (!d || d.score == null) return '';
+  const bits = [];
+  if (s) bits.push(`survives ${pct(s.survival)}`, `K/D ${s.kd ?? '—'}`, `${num(s.battles)} battles in ship`);
+  if (d.flags && d.flags.length) bits.push(`<span class="flag">⚠ ${d.flags.map(esc).join(', ')}</span>`);
+  return bits.join(' · ');
+}
+function row(r) {
+  const a = r.account, s = r.ship_stats;
+  const name = `${r.clan ? `<span class="clan">[${esc(r.clan)}]</span> ` : ''}<span class="player">${esc(r.name)}</span>`;
+  const ship = `<div class="ship">${kindIcon(r.kind)}${r.tier ? ' T' + r.tier : ''} ${esc(r.ship)}</div>`;
+  let cells;
+  if (r.bot) cells = `<td colspan="7" class="hidden">bot</td>`;
+  else if (r.profile !== 'public') cells = `<td colspan="7" class="hidden">${r.profile === 'hidden' ? 'hidden profile' : 'not found'}</td>`;
+  else cells = `
+    <td class="${wrCls(a?.wr)}">${pct(a?.wr)}</td>
+    <td class="${wrCls(s?.wr)}">${pct(s?.wr)}</td>
+    <td>${num(s?.battles)}</td>
+    <td class="detail-col">${num(a?.battles)}</td>
+    <td class="detail-col">${num(a?.avg_damage)}</td>
+    <td class="detail-col">${num(s?.avg_damage)}</td>
+    <td class="detail-col">${r.ranked ? pct(r.ranked.wr) : '—'}</td>`;
+  const detail = ddDetail(r);
+  return `<tr class="${r.relation === 0 ? 'self' : ''} ${r.kind === 'Destroyer' ? 'dd' : ''}">
+    <td>${name} ${ddCell(r)}${ship}${detail ? `<div class="dd-detail">${detail}</div>` : ''}</td>${cells}</tr>`;
+}
+function team(title, cls, rows) {
+  return `<section class="team ${cls}"><h2>${title}</h2><table>
+    <tr><th>Player / Ship</th><th>Acct WR</th><th>Ship WR</th><th>Ship games</th>
+    <th class="detail-col">Acct games</th><th class="detail-col">Acct dmg</th><th class="detail-col">Ship dmg</th><th class="detail-col">Ranked WR</th></tr>
+    ${rows.map(row).join('')}</table></section>`;
+}
+
+function tldr(st) {
+  const allyDD = st.rows.filter(r => r.relation <= 1 && r.dependability?.score != null)
+    .sort((a,b) => b.dependability.score - a.dependability.score);
+  const enemyDD = st.rows.filter(r => r.relation === 2 && r.dependability?.score != null)
+    .sort((a,b) => b.dependability.score - a.dependability.score);
+  const aa = st.ally_avg, ea = st.enemy_avg;
+  const parts = [];
+  if (aa.dd_dependability != null && ea.dd_dependability != null) {
+    const diff = aa.dd_dependability - ea.dd_dependability;
+    parts.push(diff >= 10 ? `<b>Your DDs outclass theirs</b> (${aa.dd_dependability} vs ${ea.dd_dependability}).`
+      : diff <= -10 ? `<b>Their DDs outclass yours</b> (${ea.dd_dependability} vs ${aa.dd_dependability}).`
+      : `<b>DDs are evenly matched</b> (${aa.dd_dependability} vs ${ea.dd_dependability}).`);
+  }
+  const weak = allyDD.filter(r => r.dependability.score < 45);
+  const strong = allyDD.filter(r => r.dependability.score >= 55);
+  if (weak.length) parts.push(`Don't trust ${weak.map(r => `<b>${esc(r.name)}</b> (${esc(r.ship)}, ${r.dependability.grade} ${r.dependability.score}${r.dependability.flags?.length ? ', ' + esc(r.dependability.flags.join(', ')) : ''})`).join(' and ')} with a cap.`);
+  if (strong.length) parts.push(`Play around ${strong.map(r => `<b>${esc(r.name)}</b> (${esc(r.ship)}, ${r.dependability.score})`).join(' and ')}.`);
+  const threat = enemyDD.filter(r => r.dependability.score >= 65);
+  if (threat.length) parts.push(`Respect enemy ${threat.map(r => `<b>${esc(r.name)}</b> (${esc(r.ship)}, ${r.dependability.score})`).join(' and ')}.`);
+  if (aa.account_wr != null && ea.account_wr != null) {
+    const d = aa.account_wr - ea.account_wr;
+    parts.push(Math.abs(d) < 1 ? `Team WR is a coin flip (${pct(aa.account_wr)} vs ${pct(ea.account_wr)}).`
+      : d > 0 ? `Your team is stronger on paper (${pct(aa.account_wr)} vs ${pct(ea.account_wr)} acct WR).`
+      : `Enemy team is stronger on paper (${pct(ea.account_wr)} vs ${pct(aa.account_wr)} acct WR).`);
+  }
+  return parts.length ? `<div id="tldr"><b>TL;DR</b> — ${parts.join(' ')}</div>` : '';
+}
+function verdict(st) {
+  const aa = st.ally_avg, ea = st.enemy_avg;
+  const ddNote = (aa.dd_dependability != null && ea.dd_dependability != null)
+    ? (aa.dd_dependability >= ea.dd_dependability + 10 ? 'Your DDs are the dependable ones — play around them.'
+      : ea.dd_dependability >= aa.dd_dependability + 10 ? 'Their DDs are more dependable — don\'t count on yours holding caps.'
+      : 'DDs look evenly matched.')
+    : '';
+  return `<div id="verdict">
+    <div class="vcard"><div class="label">🟢 Your DDs</div><div class="big">${aa.dd_dependability ?? '—'}</div><div class="note">avg dependability</div></div>
+    <div class="vcard"><div class="label">🔴 Enemy DDs</div><div class="big">${ea.dd_dependability ?? '—'}</div><div class="note">${esc(ddNote)}</div></div>
+    <div class="vcard"><div class="label">Team account WR</div><div class="big"><span class="${wrCls(aa.account_wr)}">${pct(aa.account_wr)}</span> <span style="color:#8b949e;font-size:20px">vs</span> <span class="${wrCls(ea.account_wr)}">${pct(ea.account_wr)}</span></div><div class="note">${aa.known + ea.known}/${aa.total + ea.total} profiles public</div></div>
+  </div>`;
+}
+function render(st) {
+  if (st.status === 'needs_setup') {
+    $('meta').textContent = 'first-run setup';
+    $('main').innerHTML = `<div class="setup"><h2>Setup</h2>
+      <p class="sub">Needs your free Wargaming application ID
+      (<a href="https://developers.wargaming.net/applications/" target="_blank">developers.wargaming.net</a>).
+      It is stored only in <code>config.json</code> beside the exe and sent only to the WG API.</p>
+      <label>Application ID</label><input id="appid" placeholder="32 hex characters">
+      <label>Game folder</label><input id="gamedir" value="${esc(st.game_dir)}">
+      <label>Region</label><select id="region">
+        <option value="na" ${st.region==='na'?'selected':''}>NA</option>
+        <option value="eu" ${st.region==='eu'?'selected':''}>EU</option>
+        <option value="asia" ${st.region==='asia'?'selected':''}>ASIA</option></select>
+      <p><button onclick="save()">Save &amp; start</button></p></div>`;
+    return;
+  }
+  if (st.status !== 'ready') {
+    $('meta').textContent = st.status;
+    $('main').innerHTML = `<div class="msg">${esc(st.message || (st.status === 'loading' ? 'Battle found — fetching stats…' : 'Waiting for a battle…'))}</div>`;
+    return;
+  }
+  $('meta').textContent = [st.map, st.mode, st.date_time,
+    st.fetch_ms != null ? `fetched in ${(st.fetch_ms/1000).toFixed(1)}s` : '',
+    st.api_error ? '⚠ ' + st.api_error : ''].filter(Boolean).join(' · ');
+  const ally = st.rows.filter(r => r.relation <= 1);
+  const enemy = st.rows.filter(r => r.relation === 2);
+  $('main').innerHTML = tldr(st) + verdict(st)
+    + `<div id="teams">${team('🟢 Your team', 'ally', ally)}${team('🔴 Enemy team', 'enemy', enemy)}</div>
+    <footer>DD badge = dependability 0–100 (ship WR 30% · survival 20% · avg XP 20% · K/D 15% · experience 15%). Hover a badge for the breakdown. “Details” adds games/damage/ranked columns.</footer>`;
+}
+async function save() {
+  await fetch('/api/config', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({application_id: $('appid').value, game_dir: $('gamedir').value, region: $('region').value})});
+}
+async function poll() {
+  try { render(await (await fetch('/api/state')).json()); } catch (e) { $('meta').textContent = 'app not responding'; }
+}
+poll(); setInterval(poll, 1000);
+</script>
+</body>
+</html>
